@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="icon" type="image/png" sizes="64x64" href="icon-64.png">
 <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@4.30.0/lib/msal-browser.min.js"
         integrity="sha384-RGxxfG5yRS8DLU7ZJ8OoLhbV/BsJFHyPuMVHrTLbpj3t5Z15LnviJmaznKY/a7LZ"
         crossorigin="anonymous"></script>
@@ -165,6 +166,11 @@ mark { background: var(--mark); color: var(--mark-ink); padding: 0 1px; border-r
 .empty h3 { color: var(--ink); font-size: 16px; margin: 0 0 6px; }
 .tries { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .back { display: none; }
+.modal { position: fixed; inset: 0; z-index: 60; background: rgb(10 15 20 / .45); display: grid; place-items: center; padding: 16px max(16px, env(safe-area-inset-left, 0px)); }
+.modal .box { width: min(480px, 100%); max-height: 90vh; overflow: auto; box-shadow: 0 12px 40px rgb(0 0 0 / .25); }
+.log { font-family: var(--f-mono); font-size: 12px; white-space: pre-wrap; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 10px; min-height: 2.5em; max-height: 220px; overflow: auto; }
+.log:empty { display: none; }
+.btn.disabled { opacity: .5; pointer-events: none; }
 .backrow { display: flex; gap: 6px; margin-bottom: 6px; }
 .backrow:empty { display: none; }
 
@@ -235,7 +241,7 @@ tr:last-child td { border-bottom: 0; }
     <div class="brand">
       <h1 style="display:flex;align-items:center;gap:8px"><img src="icon-64.png" alt="" width="28" height="28" style="border-radius:6px;flex:none">CMSH Navigator</h1>
       <span class="sub">Queensland coal mining legislation, recognised standards and guidance</span>
-      <span class="status" id="status"><span class="dot" id="dbdot"></span><span id="dbtxt">Loading…</span><button class="btn sm" id="authbtn" hidden></button><button class="btn sm" id="homebtn" title="Back to the start screen">&#8962; Home</button></span>
+      <span class="status" id="status"><span class="dot" id="dbdot"></span><span id="dbtxt">Loading…</span><button class="btn sm" id="authbtn" hidden></button><button class="btn sm" id="backupbtn" hidden title="Back up to OneDrive, restore, copy old data">Backup</button><button class="btn sm" id="homebtn" title="Back to the start screen">&#8962; Home</button></span>
     </div>
     <form class="qrow" id="qform" autocomplete="off">
       <label class="qbox" for="q">
@@ -398,7 +404,7 @@ function activeDocs() {
     if (r.removed) { out.delete(code); continue; }
     if (r.jsonUrl && S.uploads.has(r.jsonUrl)) {
       const up = S.uploads.get(r.jsonUrl);
-      out.set(code, Object.assign({}, up, { code, id: code, title: r.title || up.title, type: r.type || up.type, issued: r.issued || up.issued, version: r.version || up.version, source: 'uploaded', pdfUrl: r.pdfWebUrl || '', official: r.official || up.official || '' }));
+      out.set(code, Object.assign({}, up, { code, id: code, title: r.title || up.title, type: r.type || up.type, issued: r.issued || up.issued, version: r.version || up.version, source: 'uploaded', pdfUrl: (r.pdfFile && pdfUrls.get(r.pdfFile.id)) || r.pdfWebUrl || '', official: r.official || up.official || '' }));
     }
   }
   return out;
@@ -865,7 +871,7 @@ function renderLibrary() {
   const counts = { ok: 0, warn: 0, bad: 0, missing: 0, none: 0 };
   rows.forEach(r => counts[statusOf(r.code).level]++);
   const canWrite = true;
-  const canUpload = !!account;
+  const canUpload = !!user;
   $('#library').innerHTML = `<h2>Library &amp; versions</h2>
     <p class="lead">Each document's version date is read from the PDF itself (issue date, gazettal date or reprint date). RSHQ doesn't publish version dates on its index page, so confirming a document is current means opening the official copy and comparing. Record the result here with <b>Mark verified</b>, or <b>Record newer version</b> if RSHQ has a later one, then replace the file.</p>
     <div class="summary">
@@ -883,13 +889,14 @@ function renderLibrary() {
     </div>
     <div class="drop" id="drop">
       <b>Add a new document</b> or a newer version of one you have. Drop PDFs here or <label class="btn sm" style="display:inline-flex"><input type="file" id="upfile" accept="application/pdf" multiple hidden>choose files</label>.
-      <div class="faint" style="font-size:12px;margin-top:4px">PDFs are read in your browser. The tool detects the document, its date, version and sections, and asks you to confirm before saving. ${account ? 'Added documents and their PDFs are stored in your OneDrive folder “' + esc(CONFIG.folder.split('/').join(' › ')) + ' › documents”.' : '<b>Sign in with Microsoft to add documents.</b> They are stored in your OneDrive.'}</div>
+      <div class="faint" style="font-size:12px;margin-top:4px">PDFs are read in your browser. The tool detects the document, its date, version and sections, and asks you to confirm before saving. ${user ? 'Added documents and their PDFs are stored in your Supabase file storage (Browser Tools) and appear on every device you sign in on.' : '<b>Sign in (top right) to add documents.</b> They are stored in Supabase.'}</div>
     </div>
     <div id="review"></div>
     <div class="tbl-wrap" style="margin-top:14px"><table>
       <thead><tr><th>Document</th><th>Version</th><th>Dated</th><th>Status</th><th>Source</th><th style="min-width:220px">Actions</th></tr></thead>
       <tbody>${rows.map(r => libRow(r, canWrite, canUpload)).join('')}</tbody>
-    </table></div>`;
+    </table></div>
+    <p class="faint" style="font-size:12px;margin-top:12px">${esc(VERSION)}</p>`;
   renderReview();
 }
 function libRow(r, canWrite, canUpload) {
@@ -996,19 +1003,20 @@ async function saveReview() {
     const prev = S.records.get(code) || {};
     const existing = S.docs.get(code);
     const history = (prev.history || []).slice(-4);
-    if (existing) history.push({ label: (existing.version ? 'v' + existing.version + ' ' : '') + fmtDate(existing.issued, existing.issuedExact), jsonUrl: prev.jsonUrl || null, pdfWebUrl: prev.pdfWebUrl || null, title: prev.title || null, issued: prev.issued || null, version: prev.version || null, type: prev.type || null, at: new Date().toISOString() });
-    if (!account) throw new Error('sign in with Microsoft first, so the document can be stored in your OneDrive');
+    if (existing) history.push({ label: (existing.version ? 'v' + existing.version + ' ' : '') + fmtDate(existing.issued, existing.issuedExact), jsonUrl: prev.jsonUrl || null, jsonFile: prev.jsonFile || null, pdfFile: prev.pdfFile || null, pdfWebUrl: prev.pdfWebUrl || null, title: prev.title || null, issued: prev.issued || null, version: prev.version || null, type: prev.type || null, at: new Date().toISOString() });
+    if (!user) throw new Error('sign in first (top right), so the document can be stored');
     const json = JSON.stringify(doc);
-    const stamp = new Date().toISOString().slice(0, 10) + '-' + Date.now().toString(36);
-    $('#rv-msg').textContent = 'Saving to OneDrive…';
-    const jm = await uploadFile(new Blob([json], { type: 'application/json' }), 'documents/' + code + '-' + stamp + '.json');
-    const jsonUrl = 'od:' + jm.id;
-    let pdfWebUrl = '';
-    try { const pm = await uploadFile(p.file, 'documents/' + code + '-' + stamp + '.pdf'); pdfWebUrl = pm.webUrl || ''; } catch (e) { /* the PDF copy is optional */ }
+    const day = new Date().toISOString().slice(0, 10);
+    $('#rv-msg').textContent = 'Saving…';
+    const jsonFile = await sbUpload(new Blob([json], { type: 'application/json' }), code + '-' + day + '.json', 'application/json');
+    const jsonUrl = 'sb:' + jsonFile.id;
+    let pdfFile = null;
+    try { pdfFile = await sbUpload(p.file, code + '-' + day + '.pdf', 'application/pdf'); } catch (e) { /* the PDF copy is optional */ }
     S.uploads.set(jsonUrl, doc);
-    const rec = Object.assign({}, prev, { code, type, title: doc.title, issued: doc.issued, version: doc.version, official: doc.official, jsonUrl, pdfWebUrl, uploadedAt: new Date().toISOString(), history, removed: false });
+    const rec = Object.assign({}, prev, { code, type, title: doc.title, issued: doc.issued, version: doc.version, official: doc.official, jsonUrl, jsonFile, pdfFile, pdfWebUrl: null, uploadedAt: new Date().toISOString(), history, removed: false });
     if (rec.newerDate && doc.issued && doc.issued >= rec.newerDate) delete rec.newerDate;
     await putRecord(code, rec);
+    await signPdfs();
     S.pending = null;
     rebuild(); renderLibrary();
     toast((existing ? 'Replaced ' : 'Added ') + code);
@@ -1023,71 +1031,225 @@ async function revert(code) {
   const hist = (rec.history || []).slice();
   const prev = hist.pop();
   let next;
-  if (prev) next = Object.assign({}, rec, { jsonUrl: prev.jsonUrl, pdfWebUrl: prev.pdfWebUrl, title: prev.title, issued: prev.issued, version: prev.version, type: prev.type, history: hist, uploadedAt: prev.at });
-  else next = Object.assign({}, rec, { jsonUrl: null, pdfWebUrl: null, history: [], removed: !S.base.docs.some(d => d.code === code) });
-  if (!next.jsonUrl) { delete next.jsonUrl; delete next.title; delete next.issued; delete next.version; delete next.type; }
+  if (prev) next = Object.assign({}, rec, { jsonUrl: prev.jsonUrl, jsonFile: prev.jsonFile || null, pdfFile: prev.pdfFile || null, pdfWebUrl: prev.pdfWebUrl, title: prev.title, issued: prev.issued, version: prev.version, type: prev.type, history: hist, uploadedAt: prev.at });
+  else next = Object.assign({}, rec, { jsonUrl: null, jsonFile: null, pdfFile: null, pdfWebUrl: null, history: [], removed: !S.base.docs.some(d => d.code === code) });
+  if (!next.jsonUrl) { delete next.jsonFile; delete next.pdfFile; delete next.jsonUrl; delete next.title; delete next.issued; delete next.version; delete next.type; }
   await putRecord(code, next);
-  if (next.jsonUrl) await ensureUpload(next.jsonUrl);
+  if (next.jsonUrl) { await ensureUpload(next.jsonUrl); await signPdfs(); }
   rebuild(); renderLibrary(); toast('Reverted ' + code);
 }
 
-/* ================= OneDrive storage (Microsoft Graph) =================
-   Azure app registration: CMSH Navigator. The client ID is not a secret.
-   Data lives in OneDrive:  marc.kirsten/Browser Tools/Legislation/cmsh-navigator-data.json   (verifications, saved searches)
-                            marc.kirsten/Browser Tools/Legislation/documents/                 (documents you add: index JSON + PDF)
-                            marc.kirsten/Browser Tools/Legislation/reports/                   (PDF reports saved to OneDrive)
+/* ================= Storage: Supabase for data and files, OneDrive only for backups =================
+   Supabase project "Browser Tools" (shared with the Exercise Tool; same email and password).
+   Tables cmsh_docs (one row per document code) and cmsh_searches; private bucket cmsh-files.
+   The publishable key is safe in a public page: row-level security limits each user to their own rows and files.
+   Microsoft / OneDrive (Azure registration "CMSH Navigator") is used only by the Backup panel and the optional
+   OneDrive copy of PDF reports.
    ===================================================================== */
 const CONFIG = {
+  sbUrl: 'https://wdbtaxrkuflttpmjsbio.supabase.co',
+  sbKey: 'sb_publishable_KLD_TY9p-UfYlIbC0EP1RQ_1a7c8Gss',
+  bucket: 'cmsh-files',
+  authKey: 'cmsh-sb-auth-v1',
   clientId: '05ddd0d6-958a-4762-b2c9-b60e17fd23d1',
-  // OneDrive folder, relative to the top of OneDrive (C:\\Users\\Marc.Kirsten\\OneDrive\\...)
+  // OneDrive folder, relative to the top of OneDrive (C:\Users\Marc.Kirsten\OneDrive\...)
   folder: 'marc.kirsten/Browser Tools/Legislation',
 };
+const VERSION = '2026-12-03 · CMSH Navigator v2.0 (Supabase)';
+const BACKUP_SUB = 'Backup';
+const SIGNED_URL_SECONDS = 43200;
 const SCOPES = ['User.Read', 'Files.ReadWrite'];
 const GRAPH = 'https://graph.microsoft.com/v1.0';
-const DATA_FILE = 'cmsh-navigator-data.json';
 const SIMPLE_UPLOAD_MAX = 4 * 1024 * 1024, CHUNK = 327680 * 10;
-const LSK = { data: 'cmsh_data_cache', ops: 'cmsh_pending_ops' };
-let msalApp = null, account = null, eTag = null, pendingOps = [];
-let saving = false, saveAgain = false, saveTimer = null, retryTimer = null, syncState = 'loading';
+const LSK = { local: 'cmsh_local_v2', lastBackup: 'cmsh_backup_last_v1', msReturn: 'cmsh_ms_return' };
 function lsGet(k, fb) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : fb; } catch (e) { return fb; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
 
-/* ----- data model: { records: {CODE: {...}}, searches: [...] } changed only through ops ----- */
-function applyOps(base, ops) {
-  const d = { records: Object.assign({}, base.records || {}), searches: (base.searches || []).slice() };
-  for (const op of ops) {
-    if (op.type === 'record') d.records[op.code] = op.rec;
-    else if (op.type === 'search') { const i = d.searches.findIndex(x => x.id === op.rec.id); if (i >= 0) d.searches[i] = op.rec; else d.searches.unshift(op.rec); }
-    else if (op.type === 'delsearch') d.searches = d.searches.filter(x => x.id !== op.id);
-  }
-  return d;
+let sb = null, user = null, tablesMissing = false, sbProblem = '', busy = false;
+const rowRev = { docs: new Map(), searches: new Map() };
+const pdfUrls = new Map();          // stored PDF file id -> temporary signed address
+let LOCAL = lsGet(LSK.local, { records: {}, searches: [] });   // changes made while signed out
+function sortSearches(a) { return (a || []).slice().sort((x, y) => String(y.updatedAt || '').localeCompare(String(x.updatedAt || ''))); }
+function localCount() { return Object.keys(LOCAL.records || {}).length + (LOCAL.searches || []).length; }
+function adoptLocal() { S.records = new Map(Object.entries(LOCAL.records || {})); S.searches = sortSearches(LOCAL.searches); }
+function saveLocal() { lsSet(LSK.local, LOCAL); }
+function newFileId() { return 'f_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8); }
+function sbErr(e) {
+  const m = (e && (e.message || e.error_description || e.error)) || String(e);
+  if (/relation .* does not exist|Could not find the table|schema cache/i.test(m)) { tablesMissing = true; return new Error('The database tables are missing. Run cmsh-setup.sql in Supabase (SQL Editor) once.'); }
+  if (/JWT|not authenticated|401/i.test(m)) return new Error('Your sign-in has expired. Sign in again.');
+  if (/Failed to fetch|NetworkError|network/i.test(m)) return new Error('No connection to Supabase. Check your internet connection and try again.');
+  return new Error(m);
 }
-let DATA = { records: {}, searches: [] };
-function adopt(data) {
-  DATA = data;
-  S.records = new Map(Object.entries(data.records || {}));
-  S.searches = (data.searches || []).slice().sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
+// Every stored file a document row points to (current copy and earlier copies), for backups.
+function fileRecordsOf(rec) {
+  const out = [], seen = new Set();
+  const add = f => { if (f && f.id && !seen.has(f.id)) { seen.add(f.id); out.push({ id: f.id, name: f.name || '', size: f.size || 0, sb: true }); } };
+  add(rec.jsonFile); add(rec.pdfFile);
+  (rec.history || []).forEach(h => { add(h.jsonFile); add(h.pdfFile); });
+  return out;
 }
-function commit(op) {
-  adopt(applyOps(DATA, [op]));
-  pendingOps.push(op);
-  lsSet(LSK.data, DATA); lsSet(LSK.ops, pendingOps);
-  if (account) scheduleSave(); else setStoreStatus();
-}
-async function putRecord(code, rec) { commit({ type: 'record', code, rec: JSON.parse(JSON.stringify(rec)) }); }
-async function putSearch(rec) { commit({ type: 'search', rec: JSON.parse(JSON.stringify(rec)) }); }
-async function delSearch(id) { commit({ type: 'delsearch', id }); }
 
-/* ----- auth ----- */
+/* ----- saving (Supabase when signed in, this browser when signed out) ----- */
+async function putRecord(code, rec) {
+  rec = JSON.parse(JSON.stringify(rec)); rec.code = code;
+  if (!user) { LOCAL.records[code] = rec; saveLocal(); S.records.set(code, rec); setStoreStatus(); return; }
+  try {
+    const now = new Date().toISOString(), files = fileRecordsOf(rec), rev = rowRev.docs.get(code);
+    let r;
+    if (rev) {
+      r = await sb.from('cmsh_docs').update({ data: rec, files, rev: rev + 1, updated_at: now }).eq('user_id', user.id).eq('code', code).eq('rev', rev).select('rev');
+      if (r.error) throw sbErr(r.error);
+      if (!r.data || !r.data.length) { await loadAll(); throw new Error('This document was changed on another device. The latest copy has been loaded; please make your change again.'); }
+    } else {
+      r = await sb.from('cmsh_docs').insert({ code, data: rec, files }).select('rev');
+      if (r.error) { if (r.error.code === '23505') { await loadAll(); throw new Error('This document was changed on another device. The latest copy has been loaded; please make your change again.'); } throw sbErr(r.error); }
+    }
+    rowRev.docs.set(code, r.data[0].rev);
+    S.records.set(code, rec); setStoreStatus();
+  } catch (e) { toast(e.message); setStoreStatus(); throw e; }
+}
+async function putSearch(rec) {
+  rec = JSON.parse(JSON.stringify(rec));
+  const upsertLocal = list => { const i = list.findIndex(x => x.id === rec.id); if (i >= 0) list[i] = rec; else list.unshift(rec); return list; };
+  if (!user) { LOCAL.searches = upsertLocal(LOCAL.searches || []); saveLocal(); S.searches = sortSearches(LOCAL.searches); setStoreStatus(); return; }
+  try {
+    const rev = rowRev.searches.get(rec.id), now = new Date().toISOString();
+    let r;
+    if (rev) {
+      r = await sb.from('cmsh_searches').update({ data: rec, rev: rev + 1, updated_at: now }).eq('id', rec.id).eq('rev', rev).select('rev');
+      if (r.error) throw sbErr(r.error);
+      if (!r.data || !r.data.length) { await loadAll(); throw new Error('This saved search was changed on another device. The latest copy has been loaded; please make your change again.'); }
+    } else {
+      r = await sb.from('cmsh_searches').insert({ id: rec.id, data: rec }).select('rev');
+      if (r.error) throw sbErr(r.error);
+    }
+    rowRev.searches.set(rec.id, r.data[0].rev);
+    S.searches = sortSearches(upsertLocal(S.searches.slice()));
+    $('#savedn').textContent = S.searches.length || '';
+  } catch (e) { toast(e.message); throw e; }
+}
+async function delSearch(id) {
+  if (!user) { LOCAL.searches = (LOCAL.searches || []).filter(x => x.id !== id); saveLocal(); S.searches = sortSearches(LOCAL.searches); setStoreStatus(); return; }
+  try {
+    const r = await sb.from('cmsh_searches').delete().eq('id', id);
+    if (r.error) throw sbErr(r.error);
+    rowRev.searches.delete(id); S.searches = S.searches.filter(x => x.id !== id);
+  } catch (e) { toast(e.message); throw e; }
+}
+
+/* ----- reading ----- */
+async function readAll(table, order) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const r = await sb.from(table).select('*').order(order).range(from, from + 999);
+    if (r.error) throw sbErr(r.error);
+    out.push(...r.data);
+    if (r.data.length < 1000) break;
+  }
+  return out;
+}
+async function loadAll() {
+  const [docs, searches] = await Promise.all([readAll('cmsh_docs', 'code'), readAll('cmsh_searches', 'created_at')]);
+  tablesMissing = false;
+  rowRev.docs = new Map(docs.map(x => [x.code, x.rev]));
+  rowRev.searches = new Map(searches.map(x => [x.id, x.rev]));
+  S.records = new Map(docs.map(x => [x.code, Object.assign({}, x.data, { code: x.code })]));
+  S.searches = sortSearches(searches.map(x => x.data));
+  await Promise.all([...S.records.values()].map(r => ensureUpload(r.jsonUrl)));
+  await signPdfs();
+  rebuild(); refreshViews(); setStoreStatus();
+}
+// The section index of a document you added, kept as a JSON file in storage.
+async function ensureUpload(url) {
+  if (!url || S.uploads.has(url) || !url.startsWith('sb:') || !user) return;
+  try {
+    const r = await sb.storage.from(CONFIG.bucket).download(user.id + '/' + url.slice(3));
+    if (r.error) throw r.error;
+    S.uploads.set(url, JSON.parse(await r.data.text()));
+  } catch (e) { console.warn('Could not load an added document', e); }
+}
+async function signPdfs() {
+  const ids = [...S.records.values()].map(r => r.pdfFile && r.pdfFile.id).filter(id => id && !pdfUrls.has(id));
+  for (let i = 0; i < ids.length; i += 100) {
+    const r = await sb.storage.from(CONFIG.bucket).createSignedUrls(ids.slice(i, i + 100).map(id => user.id + '/' + id), SIGNED_URL_SECONDS);
+    if (r.error) { console.warn(r.error); continue; }
+    r.data.forEach((x, j) => { if (x.signedUrl) pdfUrls.set(ids[i + j], x.signedUrl); });
+  }
+}
+async function sbUpload(blob, name, type) {
+  if (!user) throw new Error('Sign in first (top right).');
+  const id = newFileId();
+  const r = await sb.storage.from(CONFIG.bucket).upload(user.id + '/' + id, blob, { contentType: type || blob.type || 'application/octet-stream', upsert: false });
+  if (r.error) throw sbErr(r.error);
+  return { id, name, size: blob.size, sb: true };
+}
+
+/* ----- Supabase sign-in ----- */
+async function initSupabase() {
+  if (!window.supabase || !window.supabase.createClient) { sbProblem = 'The Supabase library did not load. Check your internet connection and reload.'; return; }
+  let storage; try { localStorage.setItem('cmsh_probe', '1'); localStorage.removeItem('cmsh_probe'); storage = localStorage; } catch (e) { const m = {}; storage = { getItem: k => m[k] ?? null, setItem: (k, v) => { m[k] = v; }, removeItem: k => { delete m[k]; } }; }
+  sb = window.supabase.createClient(CONFIG.sbUrl, CONFIG.sbKey, { auth: { storageKey: CONFIG.authKey, storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+  const { data } = await sb.auth.getSession();
+  user = data && data.session ? data.session.user : null;
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_OUT') { user = null; rowRev.docs.clear(); rowRev.searches.clear(); pdfUrls.clear(); adoptLocal(); rebuild(); refreshViews(); setStoreStatus(); }
+    else if (session && session.user) user = session.user;
+  });
+}
+async function afterSignIn() {
+  setStoreStatus('Loading your saved data…');
+  try { await loadAll(); }
+  catch (e) { sbProblem = e.message; setStoreStatus(); return; }
+  sbProblem = '';
+  // Copy anything saved in this browser while signed out (only items not already in Supabase).
+  if (localCount()) {
+    let n = 0;
+    try {
+      for (const [code, rec] of Object.entries(LOCAL.records || {})) if (!rowRev.docs.has(code)) { await putRecord(code, rec); n++; }
+      for (const s of LOCAL.searches || []) if (!rowRev.searches.has(s.id)) { await putSearch(s); n++; }
+      LOCAL = { records: {}, searches: [] }; saveLocal();
+      if (n) toast(`Copied ${n} item(s) saved in this browser to Supabase`);
+      await loadAll();
+    } catch (e) { console.error(e); }
+  }
+  setStoreStatus();
+}
+function openSignIn() {
+  closeModal();
+  const m = document.createElement('div'); m.className = 'modal'; m.id = 'modal';
+  m.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="si-h">
+    <h3 id="si-h">Sign in</h3>
+    <p class="muted" style="margin-top:0">Use the same email and password as your Exercise Tool (the Browser Tools login). Searching works without signing in; signing in keeps your saved searches, verifications and added documents in Supabase on every device.</p>
+    <form class="form" id="si-form" autocomplete="on">
+      <label class="full">Email<input id="si-email" type="email" autocomplete="username" required></label>
+      <label class="full">Password<input id="si-pw" type="password" autocomplete="current-password" required></label>
+      <div class="row full"><button class="btn primary" id="si-go" type="submit">Sign in</button><button class="btn ghost" type="button" data-closemodal>Cancel</button><span class="faint" id="si-msg"></span></div>
+    </form></div>`;
+  document.body.appendChild(m);
+  $('#si-email').focus();
+  $('#si-form').addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!sb) { $('#si-msg').textContent = sbProblem || 'Supabase is not available.'; return; }
+    $('#si-go').disabled = true; $('#si-msg').textContent = 'Signing in…';
+    const r = await sb.auth.signInWithPassword({ email: $('#si-email').value.trim(), password: $('#si-pw').value });
+    if (r.error) { $('#si-go').disabled = false; $('#si-msg').textContent = /invalid/i.test(r.error.message) ? 'That email and password were not accepted.' : r.error.message; return; }
+    user = r.data.user; closeModal(); await afterSignIn();
+  });
+}
+async function signOutSupabase() { if (sb) await sb.auth.signOut(); }
+function closeModal() { const m = $('#modal'); if (m) m.remove(); }
+
+/* ----- Microsoft sign-in (Backup panel and report copies only) ----- */
 const HOME_URL = 'https://mkirsten583.github.io/home-dashboard/';
 // Inside the home dashboard the app runs in a frame. Microsoft's sign-in page refuses to load in a frame,
-// so there we sign in through a pop-up window instead of redirecting the frame.
+// so there it signs in through a pop-up window instead of a redirect.
 const EMBEDDED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
 if (EMBEDDED) document.documentElement.classList.add('embedded');
-let needsSignIn = false;
+let msalApp = null, account = null, needsSignIn = false, msReturned = false;
 function redirectUri() { return location.origin + location.pathname.replace(/index\.html$/, ''); }
 async function initAuth() {
-  if (!window.msal) throw new Error('The Microsoft sign-in library did not load. Check your internet connection and reload.');
+  if (!window.msal) throw new Error('The Microsoft sign-in library did not load.');
   msalApp = new msal.PublicClientApplication({
     auth: { clientId: CONFIG.clientId, authority: 'https://login.microsoftonline.com/consumers', redirectUri: redirectUri(), postLogoutRedirectUri: redirectUri() },
     cache: { cacheLocation: 'localStorage' },
@@ -1097,43 +1259,32 @@ async function initAuth() {
   if (resp && resp.account) msalApp.setActiveAccount(resp.account);
   account = msalApp.getActiveAccount() || msalApp.getAllAccounts()[0] || null;
   if (account) msalApp.setActiveAccount(account);
+  try { if (sessionStorage.getItem(LSK.msReturn)) { sessionStorage.removeItem(LSK.msReturn); msReturned = true; } } catch (e) { }
 }
-async function signIn() {
+async function msSignIn() {
+  if (!msalApp) { toast('Microsoft sign-in is not available here.'); return; }
   const again = !!(account && needsSignIn);
   const req = again ? { scopes: SCOPES, account } : { scopes: SCOPES, prompt: 'select_account' };
-  if (!EMBEDDED) return again ? msalApp.acquireTokenRedirect(req) : msalApp.loginRedirect(req);
+  if (!EMBEDDED) { try { sessionStorage.setItem(LSK.msReturn, '1'); } catch (e) { } return again ? msalApp.acquireTokenRedirect(req) : msalApp.loginRedirect(req); }
   try {
-    setStoreStatus('Complete the sign-in in the pop-up window…');
     const r = again ? await msalApp.acquireTokenPopup(req) : await msalApp.loginPopup(req);
     account = r.account || account; msalApp.setActiveAccount(account); needsSignIn = false;
-    await startSync();
   } catch (e) {
-    console.error(e);
     const code = (e && (e.errorCode || e.message)) || '';
-    setStoreStatus(/popup_window_error|empty_window|blocked/i.test(code) ? 'The sign-in window was blocked — allow pop-ups for this site and try again' : /user_cancelled/i.test(code) ? undefined : 'Sign-in did not finish — try again');
+    if (!/user_cancelled/i.test(code)) toast(/popup_window_error|empty_window|blocked/i.test(code) ? 'The sign-in window was blocked. Allow pop-ups for this site and try again.' : 'Microsoft sign-in did not finish. Try again.');
   }
+  if ($('#bk-ms')) renderBackupPanel();
 }
-async function signOut() { await msalApp.logoutRedirect({ account }); }
 async function getToken() {
-  if (!account) throw new Error('Not signed in');
+  if (!account) throw new Error('Sign in with Microsoft first (Backup panel).');
   try { return (await msalApp.acquireTokenSilent({ scopes: SCOPES, account })).accessToken; }
   catch (e) {
-    const code = (e && (e.errorCode || e.name)) || '';
-    if (e instanceof msal.InteractionRequiredAuthError || /interaction_required|login_required|consent_required|no_tokens_found|monitor_window_timeout/.test(code)) {
-      if (EMBEDDED) {
-        // A redirect can't work inside the dashboard frame: ask for a tap instead (opens a pop-up).
-        needsSignIn = true; setStoreStatus();
-        const err = new Error('Sign in again to sync with OneDrive'); err.needsSignIn = true; throw err;
-      }
-      setStoreStatus('Session expired — signing in again…');
-      await msalApp.acquireTokenRedirect({ scopes: SCOPES, account });
-      return new Promise(() => { });
-    }
-    throw e;
+    needsSignIn = true;
+    const err = new Error('Microsoft sign-in needs renewing. Press Sign in with Microsoft in the Backup panel.'); err.needsSignIn = true; throw err;
   }
 }
 
-/* ----- Graph helpers ----- */
+/* ----- OneDrive (Graph) helpers ----- */
 async function graph(path, opts = {}) {
   const token = await getToken();
   const headers = Object.assign({}, opts.headers || {}, { Authorization: 'Bearer ' + token });
@@ -1146,10 +1297,11 @@ async function graphError(r) {
 }
 async function graphJson(path, opts) { const r = await graph(path, opts); if (!r.ok) throw await graphError(r); return r.status === 204 ? null : r.json(); }
 function pathRef(rel) { return '/me/drive/root:/' + CONFIG.folder.split('/').concat(rel.split('/')).filter(Boolean).map(encodeURIComponent).join('/'); }
-async function downloadItem(meta) {
-  try { const r = await fetch(meta['@microsoft.graph.downloadUrl'], { cache: 'no-store' }); if (!r.ok) throw new Error('download ' + r.status); return await r.text(); }
-  catch (e) { const r = await graph('/me/drive/items/' + meta.id + '/content', { cache: 'no-store' }); if (!r.ok) throw await graphError(r); return r.text(); }
+async function downloadBlob(meta) {
+  try { const r = await fetch(meta['@microsoft.graph.downloadUrl'], { cache: 'no-store' }); if (!r.ok) throw new Error('download ' + r.status); return await r.blob(); }
+  catch (e) { const r = await graph('/me/drive/items/' + meta.id + '/content', { cache: 'no-store' }); if (!r.ok) throw await graphError(r); return r.blob(); }
 }
+async function downloadItem(meta) { return (await downloadBlob(meta)).text(); }
 async function uploadFile(blob, rel) {
   if (blob.size <= SIMPLE_UPLOAD_MAX) return graphJson(pathRef(rel) + ':/content', { method: 'PUT', body: blob });
   const sess = await graphJson(pathRef(rel) + ':/createUploadSession', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'replace' } }) });
@@ -1163,118 +1315,211 @@ async function uploadFile(blob, rel) {
   }
   return last;
 }
-
-/* ----- sync the data file ----- */
-async function fetchRemote() {
-  let meta;
-  try { meta = await graphJson(pathRef(DATA_FILE)); }
-  catch (e) { if (e.status === 404) { eTag = null; return { records: {}, searches: [] }; } throw e; }
-  eTag = meta.eTag;
-  const text = await downloadItem(meta);
-  if (!text.trim()) return { records: {}, searches: [] };
-  const j = JSON.parse(text);
-  return { records: j.records || {}, searches: j.searches || [] };
-}
-function scheduleSave() { clearTimeout(saveTimer); setStoreStatus('Saving…'); saveTimer = setTimeout(saveNow, 400); }
-async function saveNow() {
-  if (!account) return;
-  if (saving) { saveAgain = true; return; }
-  if (!pendingOps.length) { syncState = 'synced'; setStoreStatus(); return; }
-  saving = true; clearTimeout(retryTimer);
-  try {
-    let done = false;
-    for (let attempt = 0; attempt < 4 && !done; attempt++) {
-      const sent = pendingOps.length;
-      const body = JSON.stringify({ schema: 'cmsh-navigator/1', savedAt: new Date().toISOString(), records: DATA.records, searches: DATA.searches }, null, 1);
-      const headers = { 'Content-Type': 'application/json' };
-      if (eTag) headers['If-Match'] = eTag; else headers['If-None-Match'] = '*';
-      const r = await graph(pathRef(DATA_FILE) + ':/content', { method: 'PUT', headers, body });
-      if (r.status === 412) { const remote = await fetchRemote(); adopt(applyOps(remote, pendingOps)); continue; }
-      if (!r.ok) throw await graphError(r);
-      eTag = (await r.json()).eTag;
-      pendingOps = pendingOps.slice(sent);
-      lsSet(LSK.data, DATA); lsSet(LSK.ops, pendingOps);
-      done = true;
-    }
-    if (!done) throw new Error('kept clashing with another device');
-    if (pendingOps.length) saveAgain = true; else { syncState = 'synced'; setStoreStatus(); }
-  } catch (e) {
-    console.error(e);
-    if (e.needsSignIn) { saving = false; return; }
-    syncState = 'error';
-    setStoreStatus((navigator.onLine === false ? 'Offline' : 'Not saved') + ' — ' + pendingOps.length + ' change(s) waiting, will retry');
-    retryTimer = setTimeout(saveNow, 30000);
-  } finally {
-    saving = false;
-    if (saveAgain) { saveAgain = false; saveNow(); }
-    await Promise.all([...S.records.values()].map(r => ensureUpload(r.jsonUrl)));
-    rebuild(); refreshViews();
+// Names and sizes of the files in a OneDrive folder (no $select: it would drop the download addresses).
+async function graphList(rel) {
+  const out = new Map();
+  let url = pathRef(rel) + ':/children?$top=999';
+  while (url) {
+    const r = await graph(url);
+    if (r.status === 404) return out;
+    if (!r.ok) throw await graphError(r);
+    const j = await r.json();
+    (j.value || []).forEach(x => out.set(x.name, x));
+    url = j['@odata.nextLink'] || null;
   }
+  return out;
 }
-async function refreshFromRemote() {
-  if (!account || saving || pendingOps.length) return;
-  try {
-    const remote = await fetchRemote();
-    if (saving || pendingOps.length) return;
-    adopt(remote); lsSet(LSK.data, DATA);
-    await Promise.all([...S.records.values()].map(r => ensureUpload(r.jsonUrl)));
-    rebuild(); refreshViews(); syncState = 'synced'; setStoreStatus();
-  } catch (e) { if (e.needsSignIn) return; syncState = 'error'; setStoreStatus('Could not reach OneDrive — showing last saved copy'); }
+async function gzipText(text) { const s = new Blob([text]).stream().pipeThrough(new CompressionStream('gzip')); return new Blob([await new Response(s).arrayBuffer()], { type: 'application/gzip' }); }
+async function readMaybeGzip(blob) {
+  const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+  if (head[0] === 0x1f && head[1] === 0x8b) return new Response(blob.stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  return blob.text();
 }
+// Must match Get-BackupName in browser-tools-backup.ps1, so restores find the file.
+function backupName(id, name) {
+  let clean = String(name || 'file').replace(/[\\/:*?"<>|#%]+/g, '-');
+  if (clean.length > 80) clean = clean.slice(-80);
+  clean = clean.replace(/[. ]+$/, '');
+  return id + ' ' + clean;
+}
+function stamp() { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }
 
-/* ----- documents you added (index JSON stored in OneDrive) ----- */
-async function ensureUpload(url) {
-  if (!url || S.uploads.has(url) || !url.startsWith('od:') || !account) return;
-  try {
-    const meta = await graphJson('/me/drive/items/' + url.slice(3));
-    S.uploads.set(url, JSON.parse(await downloadItem(meta)));
-  } catch (e) { console.warn('Could not load an added document', e); }
+/* ----- Backup panel ----- */
+function openBackup() {
+  closeModal();
+  const m = document.createElement('div'); m.className = 'modal'; m.id = 'modal';
+  m.innerHTML = `<div class="box" role="dialog" aria-modal="true" aria-labelledby="bk-h" style="width:min(640px,100%)"><div id="bk-body"></div></div>`;
+  document.body.appendChild(m);
+  renderBackupPanel();
 }
+function renderBackupPanel(logText) {
+  const el = $('#bk-body'); if (!el) return;
+  const last = lsGet(LSK.lastBackup, null);
+  const ms = account && !needsSignIn;
+  const prevLog = $('#bk-log') ? $('#bk-log').textContent : '';
+  el.innerHTML = `<h3 id="bk-h">Backup and restore</h3>
+    <p class="muted" style="margin-top:0">Your data is kept in Supabase. OneDrive is used only for backups, in <span class="mono">${esc(CONFIG.folder.split('/').join(' › '))} › Backup</span>. ${last ? 'Last backup from this browser: ' + esc(new Date(last).toLocaleString('en-AU')) + '.' : 'No backup made from this browser yet.'}</p>
+    <div class="row" id="bk-ms" style="margin-bottom:10px">${ms ? `<span class="pill p-ok">Microsoft: ${esc(account.username || 'signed in')}</span>` : `<button class="btn" data-bk="ms">Sign in with Microsoft</button><span class="faint" style="font-size:12px">needed for the OneDrive buttons below</span>`}</div>
+    <div class="row" style="margin-bottom:8px">
+      <button class="btn primary" data-bk="backup"${ms && user && !busy ? '' : ' disabled'}>Back up to OneDrive</button>
+      <label class="btn${user && !busy ? '' : ' disabled'}">Import a backup file<input type="file" id="bk-file" accept=".gz,.json,application/json,application/gzip" hidden${user && !busy ? '' : ' disabled'}></label>
+      <button class="btn" data-bk="old"${ms && user && !busy ? '' : ' disabled'} title="One-time copy of the data the earlier OneDrive version saved">Copy from the old OneDrive data</button>
+    </div>
+    ${user ? '' : '<p class="note warn">Sign in (top right) first.</p>'}
+    <div class="log" id="bk-log">${esc(logText != null ? logText : prevLog)}</div>
+    <div class="row" style="margin-top:10px"><span class="faint" style="font-size:12px">${esc(VERSION)}</span><span class="sp" style="flex:1"></span><button class="btn ghost" data-closemodal>Close</button></div>`;
+}
+function logMsg(t) { const l = $('#bk-log'); if (l) { l.textContent += (l.textContent ? '\n' : '') + t; l.scrollTop = l.scrollHeight; } }
+async function runBusy(fn) {
+  if (busy) return; busy = true; renderBackupPanel('');
+  try { await fn(); } catch (e) { console.error(e); logMsg('Stopped: ' + (e.message || e)); }
+  finally { busy = false; renderBackupPanel(); }
+}
+async function runBackup() {
+  logMsg('Reading the database…');
+  const docs = await readAll('cmsh_docs', 'code'), searches = await readAll('cmsh_searches', 'created_at');
+  const payload = { app: 'cmsh-navigator', version: 1, source: 'backup button', made: new Date().toISOString(), docs, searches, counts: { docs: docs.length, searches: searches.length } };
+  const text = JSON.stringify(payload);
+  const name = 'cmsh-backup-' + stamp() + '.json.gz';
+  await uploadFile(await gzipText(text), BACKUP_SUB + '/' + name);
+  const back = await downloadBlob(await graphJson(pathRef(BACKUP_SUB + '/' + name)));
+  if (await readMaybeGzip(back) !== text) throw new Error('The backup file was saved but did not read back correctly.');
+  logMsg(`Saved ${name}: ${docs.length} document record(s), ${searches.length} saved search(es).`);
+  const recs = new Map(); docs.forEach(r => (r.files || []).forEach(f => { if (f && f.id) recs.set(f.id, f); }));
+  if (recs.size) {
+    const have = await graphList(BACKUP_SUB + '/Files');
+    let copied = 0, there = 0; const failed = [];
+    for (const f of recs.values()) {
+      const bn = backupName(f.id, f.name);
+      const ex = have.get(bn);
+      if (ex && (!f.size || ex.size === f.size)) { there++; continue; }
+      try {
+        const d = await sb.storage.from(CONFIG.bucket).download(user.id + '/' + f.id);
+        if (d.error) throw d.error;
+        await uploadFile(d.data, BACKUP_SUB + '/Files/' + bn); copied++;
+      } catch (e) { failed.push(f.name + ': ' + (e.message || e)); }
+    }
+    logMsg(`Files: ${copied} copied, ${there} already in the backup${failed.length ? ', ' + failed.length + ' NOT backed up:\n  ' + failed.join('\n  ') : ''}.`);
+  } else logMsg('No added documents, so no files to copy.');
+  lsSet(LSK.lastBackup, Date.now());
+  logMsg('Backup finished.');
+}
+async function importBackup(file) {
+  logMsg('Reading ' + file.name + '…');
+  const j = JSON.parse(await readMaybeGzip(file));
+  if (j.app !== 'cmsh-navigator') throw new Error('This is not a CMSH Navigator backup file.');
+  await loadAll();
+  let addDocs = 0, addSearches = 0;
+  for (const r of j.docs || []) {
+    if (!r.code || rowRev.docs.has(r.code)) continue;
+    const ins = await sb.from('cmsh_docs').insert({ code: r.code, data: r.data || {}, files: r.files || [] }).select('rev');
+    if (ins.error) throw sbErr(ins.error); addDocs++;
+  }
+  for (const r of j.searches || []) {
+    if (!r.id || rowRev.searches.has(r.id)) continue;
+    const ins = await sb.from('cmsh_searches').insert({ id: r.id, data: r.data }).select('rev');
+    if (ins.error) throw sbErr(ins.error); addSearches++;
+  }
+  logMsg(`Added ${addDocs} document record(s) and ${addSearches} saved search(es) that were missing. Existing ones were left as they are.`);
+  await checkFiles(j.docs || []);
+  await loadAll();
+}
+// Makes sure every file the records point to is in storage; restores missing ones from Backup/Files.
+async function checkFiles(rows) {
+  const recs = new Map(); rows.forEach(r => (r.files || []).forEach(f => { if (f && f.id) recs.set(f.id, f); }));
+  if (!recs.size) return;
+  const stored = new Set();
+  for (let offset = 0; ; offset += 1000) {
+    const l = await sb.storage.from(CONFIG.bucket).list(user.id, { limit: 1000, offset });
+    if (l.error) throw sbErr(l.error);
+    l.data.forEach(x => stored.add(x.name));
+    if (l.data.length < 1000) break;
+  }
+  const missing = [...recs.values()].filter(f => !stored.has(f.id));
+  if (!missing.length) { logMsg('All ' + recs.size + ' stored file(s) are present.'); return; }
+  if (!(account && !needsSignIn)) { logMsg(missing.length + ' file(s) are missing from storage. Sign in with Microsoft and import again to restore them from Backup/Files.'); return; }
+  let restored = 0; const failed = [];
+  for (const f of missing) {
+    try {
+      const meta = await graphJson(pathRef(BACKUP_SUB + '/Files/' + backupName(f.id, f.name)));
+      const blob = await downloadBlob(meta);
+      const up = await sb.storage.from(CONFIG.bucket).upload(user.id + '/' + f.id, blob, { contentType: /\.pdf$/i.test(f.name) ? 'application/pdf' : 'application/json', upsert: false });
+      if (up.error) throw up.error; restored++;
+    } catch (e) { failed.push(f.name); }
+  }
+  logMsg(`Restored ${restored} file(s)${failed.length ? '; ' + failed.length + ' could not be restored: ' + failed.join(', ') : ''}.`);
+}
+// One-time copy of what the earlier OneDrive version saved (cmsh-navigator-data.json and documents/).
+async function copyOld() {
+  logMsg('Reading cmsh-navigator-data.json from OneDrive…');
+  let meta;
+  try { meta = await graphJson(pathRef('cmsh-navigator-data.json')); }
+  catch (e) { if (e.status === 404) { logMsg('No old data file found in ' + CONFIG.folder + '. Nothing to copy.'); return; } throw e; }
+  const j = JSON.parse((await downloadItem(meta)) || '{}');
+  await loadAll();
+  const conv = async (jsonUrl) => {
+    if (!jsonUrl || !String(jsonUrl).startsWith('od:')) return {};
+    const im = await graphJson('/me/drive/items/' + String(jsonUrl).slice(3));
+    const jsonBlob = new Blob([await downloadItem(im)], { type: 'application/json' });
+    const jsonFile = await sbUpload(jsonBlob, im.name, 'application/json');
+    let pdfFile = null;
+    try { const pm = await graphJson(pathRef('documents/' + im.name.replace(/\.json$/i, '.pdf'))); pdfFile = await sbUpload(await downloadBlob(pm), pm.name, 'application/pdf'); } catch (e) { }
+    return { jsonUrl: 'sb:' + jsonFile.id, jsonFile, pdfFile };
+  };
+  let docs = 0, skipped = 0, files = 0, searches = 0;
+  for (const [code, rec0] of Object.entries(j.records || {})) {
+    if (rowRev.docs.has(code)) { skipped++; continue; }
+    const rec = JSON.parse(JSON.stringify(rec0));
+    if (rec.jsonUrl) { const c = await conv(rec.jsonUrl); Object.assign(rec, c); delete rec.pdfWebUrl; files += c.jsonFile ? 1 + (c.pdfFile ? 1 : 0) : 0; }
+    for (const h of rec.history || []) { if (h.jsonUrl) { const c = await conv(h.jsonUrl); Object.assign(h, c); delete h.pdfWebUrl; files += c.jsonFile ? 1 + (c.pdfFile ? 1 : 0) : 0; } }
+    await putRecord(code, rec); docs++;
+  }
+  for (const s of j.searches || []) {
+    if (!s.id || rowRev.searches.has(s.id)) { skipped++; continue; }
+    await putSearch(s); searches++;
+  }
+  logMsg(`Copied ${docs} document record(s), ${searches} saved search(es) and ${files} file(s). ${skipped} already in Supabase were left as they are. Nothing in OneDrive was changed.`);
+  await loadAll();
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-bk], [data-closemodal]'); if (!b) return;
+  if (b.hasAttribute('data-closemodal')) { if (!busy) closeModal(); return; }
+  const k = b.dataset.bk;
+  if (k === 'ms') return msSignIn();
+  if (k === 'backup') return runBusy(runBackup);
+  if (k === 'old') return runBusy(copyOld);
+});
+document.addEventListener('change', e => { if (e.target.id === 'bk-file' && e.target.files[0]) { const f = e.target.files[0]; e.target.value = ''; runBusy(() => importBackup(f)); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#modal') && !busy) closeModal(); });
 
 /* ----- status line ----- */
 function setStoreStatus(msg) {
-  const b = $('#authbtn');
+  const a = $('#authbtn'), k = $('#backupbtn');
   let cls = '', txt;
-  if (!msalApp) { txt = msg || 'Microsoft sign-in unavailable — saving in this browser only'; b.hidden = true; }
-  else if (account && needsSignIn) {
-    txt = msg || 'Sign-in needs renewing — tap Sign in again to sync';
-    b.hidden = false; b.textContent = 'Sign in again'; b.onclick = signIn;
-  }
-  else if (!account) {
-    txt = msg || (pendingOps.length ? `${pendingOps.length} change(s) saved in this browser — sign in to sync` : 'Not signed in — searching works; sign in to save to OneDrive');
-    b.hidden = false; b.textContent = 'Sign in with Microsoft'; b.onclick = signIn;
+  if (!sb) { txt = msg || sbProblem || 'Connecting…'; a.hidden = true; k.hidden = true; }
+  else if (!user) {
+    const n = localCount();
+    txt = msg || (n ? `${n} change(s) saved in this browser — sign in to keep them in Supabase` : 'Not signed in — searching works; sign in to save');
+    a.hidden = false; a.textContent = 'Sign in'; a.onclick = openSignIn; k.hidden = true;
   } else {
     if (msg) txt = msg;
-    else if (syncState === 'synced') { cls = 'on'; txt = 'Synced with OneDrive · ' + new Date().toLocaleTimeString('en-AU', { hour: 'numeric', minute: '2-digit' }); }
-    else if (syncState === 'error') txt = 'Could not reach OneDrive';
-    else txt = 'Connecting to OneDrive…';
-    b.hidden = false; b.textContent = 'Sign out'; b.title = account.username || ''; b.onclick = () => { if (!pendingOps.length || window.confirm('Some changes have not reached OneDrive yet. Sign out anyway?')) signOut(); };
+    else if (sbProblem || tablesMissing) txt = sbProblem || 'The database tables are missing. Run cmsh-setup.sql in Supabase once.';
+    else { cls = 'on'; txt = 'Saved in Supabase · ' + (user.email || 'signed in'); }
+    a.hidden = false; a.textContent = 'Sign out'; a.title = user.email || ''; a.onclick = signOutSupabase;
+    k.hidden = false; k.onclick = openBackup;
   }
   $('#dbdot').className = 'dot ' + cls; $('#dbtxt').textContent = txt;
 }
 
-const authStart = initAuth().catch(e => { console.error(e); msalApp = null; });
+const authStart = initAuth().catch(e => { console.warn(e); msalApp = null; });
 async function connectStore() {
-  adopt(applyOps(lsGet(LSK.data, { records: {}, searches: [] }), []));
-  pendingOps = lsGet(LSK.ops, []);
-  rebuild(); refreshViews();
-  await authStart;
+  adoptLocal(); rebuild(); refreshViews();
+  try { await initSupabase(); } catch (e) { sbProblem = 'Could not reach Supabase: ' + (e.message || e); }
   setStoreStatus();
-  if (msalApp && account) await startSync();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshFromRemote(); });
-}
-async function startSync() {
-  try {
-    const remote = await fetchRemote();
-    adopt(applyOps(remote, pendingOps)); lsSet(LSK.data, DATA);
-    await Promise.all([...S.records.values()].map(r => ensureUpload(r.jsonUrl)));
-    rebuild(); refreshViews();
-    if (pendingOps.length) saveNow(); else { syncState = 'synced'; setStoreStatus(); }
-  } catch (e) {
-    if (e.needsSignIn) return;
-    console.error(e); syncState = 'error';
-    setStoreStatus(e.status === 401 || e.status === 403 ? 'OneDrive refused access — sign out and in again' : 'Could not reach OneDrive — showing last saved copy');
-  }
+  if (user) await afterSignIn();
+  await authStart;
+  if (msReturned && user) openBackup();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && user && !busy) loadAll().catch(() => { }); });
 }
 
 function refreshViews() {
@@ -1529,14 +1774,14 @@ document.addEventListener('click', e => {
   if (ds.newer) return inlineForm(ds.newer, 'newer');
   if (ds.revert) return inlineForm(ds.revert, 'revert');
   if (ds.cancel) { const h = document.querySelector(`[data-inline="${CSS.escape(ds.cancel)}"]`); if (h) h.innerHTML = ''; return; }
-  if (ds.saveverify) { const c = ds.saveverify; const rec = Object.assign({ code: c }, S.records.get(c) || {}, { verifiedAt: $('#vdate-' + CSS.escape(c)).value || today(), verifyNote: $('#vnote-' + CSS.escape(c)).value.trim() }); putRecord(c, rec).then(() => { renderLibrary(); toast(c + ' marked verified'); }, err => toast('Could not save: ' + (err.message || err.code))); return; }
-  if (ds.savenewer) { const c = ds.savenewer; const rec = Object.assign({ code: c }, S.records.get(c) || {}, { newerDate: $('#ndate-' + CSS.escape(c)).value }); putRecord(c, rec).then(() => { renderLibrary(); toast('Recorded. Use Replace to add the newer file.'); }); return; }
-  if (ds.clearnewer) { const c = ds.clearnewer; const rec = Object.assign({}, S.records.get(c) || {}); delete rec.newerDate; putRecord(c, rec).then(renderLibrary); return; }
+  if (ds.saveverify) { const c = ds.saveverify; const rec = Object.assign({ code: c }, S.records.get(c) || {}, { verifiedAt: $('#vdate-' + CSS.escape(c)).value || today(), verifyNote: $('#vnote-' + CSS.escape(c)).value.trim() }); putRecord(c, rec).then(() => { renderLibrary(); toast(c + ' marked verified'); }, () => { }); return; }
+  if (ds.savenewer) { const c = ds.savenewer; const rec = Object.assign({ code: c }, S.records.get(c) || {}, { newerDate: $('#ndate-' + CSS.escape(c)).value }); putRecord(c, rec).then(() => { renderLibrary(); toast('Recorded. Use Replace to add the newer file.'); }).catch(() => { }); return; }
+  if (ds.clearnewer) { const c = ds.clearnewer; const rec = Object.assign({}, S.records.get(c) || {}); delete rec.newerDate; putRecord(c, rec).then(renderLibrary).catch(() => { }); return; }
   if (ds.dorevert) return revert(ds.dorevert);
   if (ds.run) { const s = S.searches.find(x => x.id === ds.run); if (!s) return; S.filter = s.filter || 'all'; S.docFilter = S.docs.has(s.docFilter) ? s.docFilter : ''; $('#docsel').value = S.docFilter; document.querySelectorAll('.chipf[data-f]').forEach(b => b.setAttribute('aria-pressed', b.dataset.f === S.filter)); setMatch(s.match || 'best'); return runSearch(s.query); }
   if (ds.edit) return openSaveForm(S.searches.find(x => x.id === ds.edit));
   if (ds.del) { const h = document.querySelector(`[data-delconfirm="${CSS.escape(ds.del)}"]`); h.innerHTML = `<div class="inline"><span>Delete this saved search?</span><div class="row"><button class="btn sm danger" data-dodel="${esc(ds.del)}">Delete</button><button class="btn sm ghost" data-nodel="${esc(ds.del)}">Cancel</button></div></div>`; return; }
-  if (ds.dodel) { delSearch(ds.dodel).then(() => { renderSaved(); toast('Deleted'); }); return; }
+  if (ds.dodel) { delSearch(ds.dodel).then(() => { renderSaved(); toast('Deleted'); }).catch(() => { }); return; }
   if (ds.nodel) { document.querySelector(`[data-delconfirm="${CSS.escape(ds.nodel)}"]`).innerHTML = ''; return; }
   if (ds.kw !== undefined) { savedFilter.kw = savedFilter.kw === ds.kw ? '' : ds.kw; return renderSaved(); }
   if (t.id === 'rv-save') return saveReview();
