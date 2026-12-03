@@ -164,6 +164,8 @@ mark { background: var(--mark); color: var(--mark-ink); padding: 0 1px; border-r
 .empty h3 { color: var(--ink); font-size: 16px; margin: 0 0 6px; }
 .tries { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .back { display: none; }
+.backrow { display: flex; gap: 6px; margin-bottom: 6px; }
+.backrow:empty { display: none; }
 
 /* map, library, saved */
 .page { padding-block: 16px 48px; max-width: 1180px; }
@@ -295,7 +297,7 @@ const S = {
   sections: [], bySid: new Map(), cited: new Map(),
   idf: new Map(), avgLen: 1, N: 0,
   searches: [],
-  filter: 'all', docFilter: '', match: 'best', query: '', results: [], current: null,
+  filter: 'all', docFilter: '', match: 'best', hist: [], view: null, query: '', results: [], current: null,
   db: null, assets: null, store: 'loading',
   pending: null, // upload in review
 };
@@ -517,6 +519,7 @@ function mark(s, re) { if (!re) return esc(s); let out = '', last = 0; re.lastIn
 
 function runSearch(q, opts = {}) {
   S.query = q.trim();
+  if (!opts.keepReader) S.hist = [];
   $('#q').value = S.query;
   showTab('search');
   if (!S.query) { S.results = []; renderResults(); return; }
@@ -578,7 +581,37 @@ function renderResults() {
 }
 
 /* ================= reader ================= */
+/* ----- Back trail: every view opened from the reader is remembered ----- */
+function navPush(opts) {
+  if (opts && (opts.fromHistory || opts.fromSearch || opts.noPush)) return;
+  if (!S.view) return;
+  const last = S.hist[S.hist.length - 1];
+  if (last && last.kind === S.view.kind && last.id === S.view.id) return;
+  S.hist.push(S.view);
+  if (S.hist.length > 60) S.hist.shift();
+}
+function backLabel(v) {
+  if (!v) return '';
+  if (v.kind === 'section') { const x = S.bySid.get(v.id); return x ? secLabel(x) : 'previous'; }
+  if (v.kind === 'doc') return v.id;
+  if (v.kind === 'ref') return labelKey(v.id);
+  return 'start';
+}
+function backRowHtml() {
+  const prev = S.hist[S.hist.length - 1];
+  return `<div class="backrow">${prev ? `<button class="btn sm" data-goback title="Back to ${esc(backLabel(prev))}">&larr; Back<span class="faint" style="font-weight:400">&nbsp;${esc(backLabel(prev))}</span></button>` : ''}<button class="btn ghost sm back" data-back>&larr; Results</button></div>`;
+}
+function goBack() {
+  const v = S.hist.pop();
+  if (!v) { $('#split').classList.remove('reading'); return; }
+  showTab('search');
+  if (v.kind === 'section' && S.bySid.has(v.id)) openSection(v.id, { fromHistory: true });
+  else if (v.kind === 'doc') openDoc(v.id, { fromHistory: true });
+  else if (v.kind === 'ref') openMissing(v.id, { fromHistory: true });
+  else { S.view = { kind: 'home' }; S.current = null; renderReaderHome(); document.querySelectorAll('.result').forEach(b => b.setAttribute('aria-current', false)); }
+}
 function renderReaderHome() {
+  S.view = { kind: 'home' };
   const el = $('#reader');
   const legLoaded = S.docs.has('CMSHA') || S.docs.has('CMSHR');
   el.innerHTML = `<div class="reader">
@@ -643,6 +676,7 @@ function similarTo(s, n) {
 function itemBtn(x, small) { return `<button class="item" data-sid="${esc(x.sid)}"><span class="h"><span class="badge b-${typeClass(x.doc.type)}">${esc(x.doc.code)}</span> ${esc(x.num ? x.num + ' ' : '')}${esc(x.heading)}</span>${small ? `<small>${esc(small)}</small>` : ''}</button>`; }
 function openSection(sid, opts = {}) {
   const s = S.bySid.get(sid); if (!s) return;
+  navPush(opts); S.view = { kind: 'section', id: sid };
   S.current = sid;
   document.querySelectorAll('.result').forEach(b => b.setAttribute('aria-current', b.dataset.sid === sid));
   const d = s.doc; const t = typeClass(d.type);
@@ -653,7 +687,7 @@ function openSection(sid, opts = {}) {
   const legal = d.type === 'act' || d.type === 'reg';
   const officialLink = legal ? LEG_URL[d.type] + '#sec.' + s.num : d.official;
   $('#reader').innerHTML = `<article class="reader">
-    <button class="btn ghost sm back" data-back>← Results</button>
+    ${backRowHtml()}
     <div class="crumbs"><button class="badge b-${t}" data-doc="${esc(d.code)}" style="cursor:pointer;background:none">${esc(d.code)}</button><span>${esc(d.title)}</span>${crumbs.map(c => `<span class="sep">›</span><span>${esc(c)}</span>`).join('')}</div>
     <h2>${s.num ? `<span class="num">${esc(legal ? 's ' + s.num : s.num)}</span>` : ''}${esc(s.heading)}</h2>
     <div class="docline">${docMeta(d)}<span>Page ${s.page}</span></div>
@@ -682,8 +716,9 @@ function citation(s) {
   if (d.type === 'reg') return `Coal Mining Safety and Health Regulation 2017 (Qld) s ${s.num}`;
   return `${d.code} ${d.title}${d.version ? ', version ' + d.version : ''}${d.issued ? ' (' + fmtDate(d.issued, d.issuedExact) + ')' : ''}, section ${s.num || s.heading}`;
 }
-function openDoc(code) {
-  const d = S.docs.get(code); if (!d) return openMissing(code + ':');
+function openDoc(code, opts = {}) {
+  const d = S.docs.get(code); if (!d) return openMissing(code + ':', opts);
+  navPush(opts); S.view = { kind: 'doc', id: code };
   S.current = null;
   const secs = S.sections.filter(s => s.doc === d && !s.boiler);
   const incoming = uniqBySid((d.type === 'rs' || d.type === 'qgn' ? S.cited.get(d.type + ':' + d.num) || [] : []).filter(x => x.doc !== d));
@@ -692,7 +727,7 @@ function openDoc(code) {
   const outDocs = [...outKeys.entries()].filter(([k]) => /^(rs|qgn):/.test(k)).sort(keySort);
   const outStd = [...outKeys.entries()].filter(([k]) => /^std:/.test(k)).sort((a, b) => b[1] - a[1]);
   $('#reader').innerHTML = `<article class="reader">
-    <button class="btn ghost sm back" data-back>← Results</button>
+    ${backRowHtml()}
     <div class="crumbs"><span class="badge b-${typeClass(d.type)}">${esc(d.code)}</span><span>${esc(typeName(d.type))}</span></div>
     <h2>${esc(d.title)}</h2>
     <div class="docline">${docMeta(d)}<span>${d.pageCount || '?'} pages · ${secs.length} sections</span></div>
@@ -715,7 +750,8 @@ function openDoc(code) {
 }
 function keySort(a, b) { const [pa, na] = splitKey(a[0]), [pb, nb] = splitKey(b[0]); return pa.localeCompare(pb) || parseInt(na) - parseInt(nb) || na.localeCompare(nb); }
 function typeName(t) { return { act: 'Act', reg: 'Regulation', rs: 'Recognised standard', qgn: 'Guidance note', guideline: 'Guideline', other: 'Policy / other' }[t] || 'Document'; }
-function openMissing(key) {
+function openMissing(key, opts = {}) {
+  navPush(opts); S.view = { kind: 'ref', id: key };
   S.current = null;
   const [p, n] = splitKey(key);
   const k = kindOf(key);
@@ -738,7 +774,7 @@ function openMissing(key) {
     what = n; note = 'Australian and international standards are not held in the library (they are copyright and sold by Standards Australia). This page lists every clause that cites it.';
   } else { what = labelKey(key); }
   $('#reader').innerHTML = `<article class="reader">
-    <button class="btn ghost sm back" data-back>← Results</button>
+    ${backRowHtml()}
     <div class="crumbs"><span class="badge b-${k}">${esc(labelKey(key))}</span><span>Not in library</span></div>
     <h2>${esc(what)}</h2>
     <div class="actions">${link ? `<a class="btn sm" href="${esc(link)}" target="_blank" rel="noopener">Open official source</a>` : ''}${p === 'act' || p === 'reg' || p === 'rs' || p === 'qgn' ? '<button class="btn sm" data-tab-go="library">Add document</button>' : ''}</div>
@@ -1450,6 +1486,7 @@ async function exportPdf() {
 
 /* ================= home: back to the start screen ================= */
 function goHome() {
+  S.hist = []; S.view = null;
   S.query = ''; S.results = []; S.current = null; S.re = null; S.pdfOpen = false;
   S.filter = 'all'; S.docFilter = '';
   $('#q').value = ''; $('#docsel').value = '';
@@ -1484,6 +1521,7 @@ document.addEventListener('click', e => {
   if (ds.key) return openKey(ds.key);
   if (ds.doc) return openDoc(ds.doc);
   if (ds.cite) { const [k, c] = ds.cite.split('|'); const s = (S.cited.get(k) || []).find(x => x.doc.code === c); if (s) { showTab('search'); openSection(s.sid); } return; }
+  if (ds.goback !== undefined) return goBack();
   if (ds.back !== undefined) { $('#split').classList.remove('reading'); return; }
   if (ds.copy) { const txt = ds.copy; (navigator.clipboard?.writeText(txt) || Promise.reject()).then(() => toast('Citation copied'), () => toast(txt)); return; }
   if (ds.verify) return inlineForm(ds.verify, 'verify');
