@@ -12,7 +12,7 @@ Runs entirely in the browser (GitHub Pages). Your own data is stored in OneDrive
 | `parser.js` | Reads PDFs into sections and finds cross-references (used for documents you add) |
 | `docs.json` | The built-in index of 34 documents: the Act (current as at 1 July 2026), the Regulation (current as at 1 September 2026), RS1–RS23, QGN9/15/22/26/32/35/36, the VCD hatch seals guideline and the RSHQ Compliance and Enforcement Policy (January 2025) |
 | `pdfs/` | The source PDFs, so "Open PDF at page" works |
-| `icon-180.png` | Home-screen icon |
+| `icon-180.png`, `icon-64.png`, `icon-512.png` | App icon ("Legislation Tool"): home-screen icon, browser-tab icon and the small logo beside the title |
 
 ## Set up (once)
 

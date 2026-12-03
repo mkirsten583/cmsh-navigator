@@ -7,7 +7,8 @@
 <meta name="apple-mobile-web-app-title" content="CMSH">
 <meta name="theme-color" content="#c2410c">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="icon" type="image/png" href="icon-180.png">
+<link rel="icon" type="image/png" sizes="64x64" href="icon-64.png">
+<link rel="icon" type="image/png" sizes="512x512" href="icon-512.png">
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@4.30.0/lib/msal-browser.min.js"
         integrity="sha384-RGxxfG5yRS8DLU7ZJ8OoLhbV/BsJFHyPuMVHrTLbpj3t5Z15LnviJmaznKY/a7LZ"
         crossorigin="anonymous"></script>
@@ -61,7 +62,7 @@ a { color: var(--t-act); }
 
 /* header */
 .top { background: var(--surface); border-bottom: 1px solid var(--line); padding-block: 12px 0; }
-.brand { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .brand > * { min-width: 0; }
 .brand h1 { font-size: 17px; font-weight: 700; margin: 0; letter-spacing: -0.01em; }
 .brand .sub { color: var(--muted); font-size: 12.5px; }
@@ -232,7 +233,7 @@ tr:last-child td { border-bottom: 0; }
 <div class="app">
   <header class="top wrap">
     <div class="brand">
-      <h1>CMSH Navigator</h1>
+      <h1 style="display:flex;align-items:center;gap:8px"><img src="icon-64.png" alt="" width="28" height="28" style="border-radius:6px;flex:none">CMSH Navigator</h1>
       <span class="sub">Queensland coal mining legislation, recognised standards and guidance</span>
       <span class="status" id="status"><span class="dot" id="dbdot"></span><span id="dbtxt">Loading…</span><button class="btn sm" id="authbtn" hidden></button><button class="btn sm" id="homebtn" title="Back to the start screen">&#8962; Home</button></span>
     </div>
